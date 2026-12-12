@@ -97,6 +97,37 @@ def grocy_query(sql: str) -> list[dict]:
     return json.loads(stdout) if stdout.strip() else []
 
 
+_VEGETABLE_WORDS = frozenset({
+    "zucchini", "zucchinis", "courgette", "courgettes",
+    "eggplant", "eggplants", "aubergine", "aubergines",
+    "onion", "onions", "mushroom", "mushrooms", "tomato", "tomatoes",
+})
+_TAIL_PREPOSITIONS = frozenset({"with", "in", "by", "on", "for", "from", "per"})
+
+
+def _head_word(value: str) -> str:
+    """Head noun of a product or ingredient name.
+
+    description.md counts only direct products ("substring-only matches do not count"), so the
+    vegetable must be the word the name is about, not a modifier of something else. Parentheticals
+    are dropped, a trailing qualifier clause that names no vegetable is dropped ("1 large onion,
+    sliced" -> onion), and a trailing prepositional phrase is dropped ("Diced Potatoes With
+    Onion" -> potatoes).
+    """
+    text = re.sub(r"\([^)]*\)", " ", (value or "").lower())
+    clauses = re.split(r"[,;]", text)
+    if len(clauses) > 1 and not (
+        set(re.findall(r"[a-z]+", " ".join(clauses[1:]))) & _VEGETABLE_WORDS
+    ):
+        text = clauses[0]
+    words = re.findall(r"[a-z]+", text)
+    for index, word in enumerate(words):
+        if word in _TAIL_PREPOSITIONS:
+            words = words[:index]
+            break
+    return words[-1] if words else ""
+
+
 def direct_target(value: str) -> str | None:
     words = set(re.findall(r"[a-z]+", (value or "").lower()))
     prepared = {
@@ -108,19 +139,20 @@ def direct_target(value: str) -> str | None:
     }
     if words & prepared:
         return None
-    if words & {"zucchini", "zucchinis", "courgette", "courgettes"}:
+    head = _head_word(value)
+    if head in {"zucchini", "zucchinis", "courgette", "courgettes"}:
         return "zucchini"
-    if words & {"eggplant", "eggplants", "aubergine", "aubergines"}:
+    if head in {"eggplant", "eggplants", "aubergine", "aubergines"}:
         return "eggplant"
-    if words & {"onion", "onions"}:
+    if head in {"onion", "onions"}:
         if not words & {
             "powder", "ring", "rings", "scallion", "scallions", "seasoning", "spring",
         }:
             return "onion"
-    if words & {"mushroom", "mushrooms"}:
+    if head in {"mushroom", "mushrooms"}:
         if not words & {"cream", "canned"}:
             return "mushrooms"
-    if words & {"tomato", "tomatoes"}:
+    if head in {"tomato", "tomatoes"}:
         if not words & {
             "paste", "sauce", "juice", "ketchup", "canned", "diced", "powder",
             "soup", "stewed", "puree", "pureed",
