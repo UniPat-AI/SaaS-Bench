@@ -87,10 +87,13 @@ def recipya_query(sql: str) -> list[dict]:
 
 
 def grocy_query(sql: str) -> list[dict]:
+    # PHP string literals do not interpret JSON Unicode escapes.
+    encoded = base64.b64encode(sql.encode()).decode()
     php = (
+        "$sql=base64_decode('" + encoded + "');"
         '$db=new PDO("sqlite:' + GROCY_DB + '");'
         '$db->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);'
-        '$rows=$db->query(' + json.dumps(sql) + ')->fetchAll(PDO::FETCH_ASSOC);'
+        '$rows=$db->query($sql)->fetchAll(PDO::FETCH_ASSOC);'
         'echo json_encode($rows);'
     )
     rc, stdout, stderr = docker_exec(GROCY_CONTAINER, "php", "-r", php)
